@@ -660,6 +660,18 @@ class BitStructTest(unittest.TestCase):
         unpacked = cf.unpack(b'\xff')
         self.assertEqual(unpacked, {'a': '�'})
 
+        # Packing uses the given encoding and error handling as well.
+        cf = bitstruct.compile('t16', text_encoding='latin-1')
+        packed = cf.pack('åö')
+        self.assertEqual(packed, b'\xe5\xf6')
+        self.assertEqual(cf.unpack(packed), ('åö', ))
+
+        cf = bitstruct.compile('t8',
+                               names=['a'],
+                               text_encoding='ascii',
+                               text_errors='replace')
+        self.assertEqual(cf.pack({'a': 'å'}), b'?')
+
     def test_pack_unpack_dict(self):
         unpacked = {
             'foo': 0,
