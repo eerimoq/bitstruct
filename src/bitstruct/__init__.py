@@ -153,7 +153,7 @@ class _Text(_Info):
         self.errors = errors
 
     def pack(self, arg):
-        encoded = arg.encode('utf-8')
+        encoded = arg.encode(self.encoding, self.errors)
         number_of_padding_bytes = ((self.size - 8 * len(encoded)) // 8)
         encoded += (number_of_padding_bytes * b'\x00')
 
