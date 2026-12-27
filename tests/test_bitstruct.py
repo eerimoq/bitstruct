@@ -561,6 +561,29 @@ class BitStructTest(unittest.TestCase):
                          'unpack requires at least 24 bits to unpack '
                          '(got 23)')
 
+    def test_pack_into_unpack_from_byte_order(self):
+        """pack_into()/unpack_from() must round trip at any bit offset, also
+        for least significant byte first (``<``) byte order.
+
+        """
+
+        # A value packed into a buffer at a given bit offset must unpack
+        # to the same value from the same offset, regardless of whether
+        # the offset is a multiple of 8. This used to fail for ``<`` byte
+        # order at non byte-aligned offsets because unpack_from() grouped
+        # bytes relative to the field instead of the buffer.
+        for fmt, values in [('u16<', (0xe70b,)),
+                            ('u3u12<', (1, 0x234)),
+                            ('s12u9<', (-1234, 321)),
+                            ('u19s3<', (0x1234, -2))]:
+            n_bits = calcsize(fmt)
+
+            for offset in range(0, 16):
+                buf = bytearray((offset + n_bits + 7) // 8 + 1)
+                pack_into(fmt, buf, offset, *values)
+                self.assertEqual(unpack_from(fmt, buf, offset), values,
+                                 'offset {}, fmt {}'.format(offset, fmt))
+
     def test_pack_integers_value_checks(self):
         """Pack integer values range checks.
 

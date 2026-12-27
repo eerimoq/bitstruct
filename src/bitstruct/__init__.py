@@ -293,16 +293,18 @@ class _CompiledFormat:
         return bytes(_unpack_bytearray(len(bits), bits))
 
     def unpack_from_any(self, data, offset, allow_truncated):
-        bits = bin(int(b'01' + binascii.hexlify(data), 16))[3 + offset:]
+        # Keep the leading `offset` bits so that the little endian byte
+        # order grouping below is computed against the same absolute bit
+        # grid that `pack_into_any` uses; otherwise pack/unpack disagree
+        # at bit offsets that are not a multiple of 8.
+        bits = bin(int(b'01' + binascii.hexlify(data), 16))[3:]
 
         # Sanity check.
-        if not allow_truncated and self._number_of_bits_to_unpack > len(bits):
+        if not allow_truncated and self._number_of_bits_to_unpack > len(bits) - offset:
             raise Error(
                 "unpack requires at least {} bits to unpack (got {})".format(
                     self._number_of_bits_to_unpack,
-                    len(bits)))
-
-        offset = 0
+                    len(bits) - offset))
 
         for info in self._infos:
             if offset + info.size > len(bits):
