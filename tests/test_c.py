@@ -205,6 +205,13 @@ class CTest(unittest.TestCase):
         unpacked = unpack('p8u4u5', b'\x00\x5f', allow_truncated=True)
         self.assertEqual(unpacked, (5, ))
 
+        # text that cannot be decoded
+        for fmt, data in [('t8', b'\xff'),
+                          ('t8u8', b'\xff\x01'),
+                          ('u8t8', b'\x01\xff')]:
+            with self.assertRaises(UnicodeDecodeError):
+                unpack(fmt, data)
+
         # test bytearray unpacking
         unpacked = unpack('u1u1s6u7u9', bytearray(b'\x3e\x82\x16'))
         self.assertEqual(unpacked, (0, 0, -2, 65, 22))
@@ -292,6 +299,10 @@ class CTest(unittest.TestCase):
         res = b'\x01\x02\x03\x04\x05\x06\x07\x08'
         ref = b'\x08\x07\x06\x05\x04\x03\x02\x01'
         self.assertEqual(byteswap('8', ref), res)
+
+        # Data after the last swap is left out.
+        self.assertEqual(byteswap('2', ref), b'\x07\x08')
+        self.assertEqual(byteswap('', ref), b'')
 
     def test_pack_into(self):
         """Pack values into a buffer.
@@ -392,6 +403,49 @@ class CTest(unittest.TestCase):
         packed = bytearray(2)
         cf.pack_into(packed, 7, 3)
         self.assertEqual(packed, b'\x01\x80')
+
+    def test_unpack_truncated(self):
+        """Fields that end after the data are not unpacked.
+
+        """
+
+        if not is_cpython_3():
+            return
+
+        fmt = 'u8p4u4r8t8'
+        names = ['a', 'b', 'c', 'd']
+
+        datas = [
+            (0, b'', ()),
+            (0, b'\x01', (1, )),
+            (0, b'\x01\x02', (1, 2)),
+            (0, b'\x01\x02\x03', (1, 2, b'\x03')),
+            (0, b'\x01\x02\x03\x34', (1, 2, b'\x03', '4')),
+            (1, b'\x01', ()),
+            (8, b'\x00\x01\x02', (1, 2)),
+            (9, b'\x00\x01\x02\x03', (2, 4)),
+            (8, b'', ()),
+            (80, b'\x01', ())
+        ]
+
+        for offset, data, expected in datas:
+            unpacked = unpack_from(fmt, data, offset, allow_truncated=True)
+            self.assertEqual(unpacked, expected)
+
+            unpacked = bitstruct.c.compile(fmt).unpack_from(
+                data, offset, allow_truncated=True)
+            self.assertEqual(unpacked, expected)
+
+            unpacked = unpack_from_dict(
+                fmt, names, data, offset, allow_truncated=True)
+            self.assertEqual(unpacked, dict(zip(names, expected)))
+
+            if offset == 0:
+                unpacked = unpack(fmt, data, allow_truncated=True)
+                self.assertEqual(unpacked, expected)
+
+                unpacked = unpack_dict(fmt, names, data, allow_truncated=True)
+                self.assertEqual(unpacked, dict(zip(names, expected)))
 
     def test_compiled_unpack_from(self):
         """Unpack values at given bit offset.

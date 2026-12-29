@@ -1047,8 +1047,8 @@ static PyObject *unpack(struct info_t *info_p,
     PyObject *unpacked_p = NULL;
     PyObject *value_p;
     Py_buffer view = {NULL, NULL};
+    Py_ssize_t end;
     int i;
-    int tmp;
     int produced_args;
     int res;
     int allow_truncated;
@@ -1063,13 +1063,13 @@ static PyObject *unpack(struct info_t *info_p,
 
     if (allow_truncated) {
         num_result_fields = 0;
-        tmp = 0;
+        end = offset;
         for (i = 0; i < info_p->number_of_fields; i++) {
-            if (view.len*8 < tmp + info_p->fields[i].number_of_bits) {
+            end += info_p->fields[i].number_of_bits;
+
+            if (view.len*8 < end) {
                 break;
             }
-
-            tmp += info_p->fields[i].number_of_bits;
 
             if (!info_p->fields[i].is_padding) {
                 ++num_result_fields;
@@ -1105,16 +1105,13 @@ static PyObject *unpack(struct info_t *info_p,
         if (value_p != NULL) {
             PyTuple_SET_ITEM(unpacked_p, produced_args, value_p);
             produced_args++;
+        } else if (PyErr_Occurred() != NULL) {
+            Py_DECREF(unpacked_p);
+            unpacked_p = NULL;
+            break;
         }
     }
 
-    /*
- out1:
-    if (PyErr_Occurred() != NULL) {
-        Py_DECREF(unpacked_p);
-        unpacked_p = NULL;
-    }
-    */
 exit:
     PyBuffer_Release(&view);
     return (unpacked_p);
@@ -1473,6 +1470,7 @@ static PyObject *unpack_dict(struct info_t *info_p,
     PyObject *unpacked_p;
     PyObject *value_p;
     Py_buffer view = {NULL, NULL};
+    Py_ssize_t end;
     int i;
     int res;
     int produced_args;
@@ -1507,10 +1505,14 @@ static PyObject *unpack_dict(struct info_t *info_p,
     bitstream_reader_init(&reader, (uint8_t *)view.buf);
     bitstream_reader_seek(&reader, offset);
     produced_args = 0;
+    end = offset;
 
     for (i = 0; i < info_p->number_of_fields; i++) {
-        if (view.len*8 < reader.bit_offset + info_p->fields[i].number_of_bits)
+        end += info_p->fields[i].number_of_bits;
+
+        if (view.len*8 < end) {
             break;
+        }
 
         value_p = info_p->fields[i].unpack(&reader, &info_p->fields[i]);
 
@@ -1520,6 +1522,8 @@ static PyObject *unpack_dict(struct info_t *info_p,
                            value_p);
             Py_DECREF(value_p);
             produced_args++;
+        } else if (PyErr_Occurred() != NULL) {
+            break;
         }
     }
 
@@ -1882,12 +1886,18 @@ static PyObject *m_byteswap(PyObject *module_p,
         c_format_p++;
     }
 
+    /* Leave out the data after the last swap, as it was not written. */
+    if (offset < size) {
+        _PyBytes_Resize(&swapped_p, offset);
+    }
+
     return (swapped_p);
 
  out1:
     PyErr_SetString(PyExc_ValueError, "Out of data to swap.");
 
  out2:
+    Py_DECREF(swapped_p);
 
     return (NULL);
 }
